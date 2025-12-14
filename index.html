@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>圣诞树</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        /* 1. UI 设计与 CSS 样式 (Visual Identity) */
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #000000;
+            font-family: 'Times New Roman', serif;
+            color: #fceea7; /* 奶油白 */
+        }
+
+        #loader {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #000000;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 9999;
+            transition: opacity 1s ease-out;
+        }
+
+        .spinner {
+            border: 1px solid rgba(212, 175, 55, 0.2); /* 香槟金透明 */
+            border-top: 1px solid #d4af37; /* 香槟金 */
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        #loader-text {
+            margin-top: 20px;
+            font-size: 1.2em;
+            color: #fceea7;
+        }
+
+        h1 {
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-family: 'Cinzel', serif;
+            font-size: 56px;
+            text-align: center;
+            z-index: 10;
+            background: linear-gradient(to right, #fceea7, #d4af37); /* 白到金渐变 */
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            text-shadow: 0 0 15px rgba(212, 175, 55, 0.8), 0 0 25px rgba(212, 175, 55, 0.6); /* 辉光阴影 */
+            transition: opacity 0.5s ease-out;
+        }
+
+        .ui-controls {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            z-index: 10;
+            transition: opacity 0.3s ease-out, pointer-events 0.3s ease-out;
+        }
+
+        .ui-hidden {
+            opacity: 0 !important;
+            pointer-events: none !important;
+        }
+
+        .upload-wrapper {
+            position: relative;
+            display: inline-block;
+            margin-bottom: 10px;
+        }
+
+        .upload-button {
+            padding: 12px 25px;
+            background-color: rgba(255, 255, 255, 0.1); /* 半透明 */
+            border: 1px solid #d4af37; /* 金色边框 */
+            border-radius: 8px;
+            color: #fceea7;
+            font-size: 1em;
+            cursor: pointer;
+            backdrop-filter: blur(10px); /* 磨砂玻璃效果 */
+            -webkit-backdrop-filter: blur(10px);
+            transition: background-color 0.3s ease, border-color 0.3s ease;
+        }
+
+        .upload-button:hover {
+            background-color: rgba(212, 175, 55, 0.2);
+            border-color: #fceea7;
+        }
+
+        .upload-input {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            opacity: 0;
+            cursor: pointer;
+        }
+
+        .hint-text {
+            font-size: 0.9em;
+            color: rgba(252, 238, 167, 0.7);
+        }
+
+        #webcam-container {
+            position: fixed;
+            bottom: 0;
+            right: 0;
+            width: 160px;
+            height: 120px;
+            overflow: hidden;
+            opacity: 0; /* 不可见 */
+            z-index: -1; /* 确保不影响点击事件 */
+        }
+
+        #webcam-video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1); /* 镜像翻转 */
+        }
+
+        #webcam-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+                "@mediapipe/tasks-vision": "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/+esm"
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="loader">
+        <div class="spinner"></div>
+        <div id="loader-text">LOADING HOLIDAY MAGIC</div>
+    </div>
+
+    <h1>Merry Christmas</h1>
+
+    <div class="ui-controls" id="ui-controls">
+        <div class="upload-wrapper">
+            <button class="upload-button">ADD MEMORIES</button>
+            <input type="file" accept="image/*" class="upload-input" id="image-upload">
+        </div>
+        <div class="hint-text">Press 'H' to Hide Controls</div>
+        <div class="hint-text">Press '1' for Tree, '2' for Scatter, '3' for Focus</div>
+    </div>
+
+    <div id="webcam-container">
+        <video id="webcam-video" autoplay playsinline></video>
+        <canvas id="webcam-canvas"></canvas>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+        import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+        import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+        import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+        import { HandLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
+
+        // --- 全局变量和常量 ---
+        const STATE = {
+            mode: 'TREE', // 'TREE', 'SCATTER', 'FOCUS'
+            handData: {
+                rotationX: 0,
+                rotationY: 0,
+                pinch: false,
+                fist: false,
+                openHand: false,
+                handDetected: false
+            },
+            focusTarget: null // 聚焦模式下的目标粒子
+        };
+
+        const PARTICLES = [];
+        const NUM_MAIN_PARTICLES = 1500;
+        const NUM_DUST_PARTICLES = 2500;
+        const MAX_RADIUS_TREE = 15;
+        const MAX_RADIUS_SCATTER = 20;
+        const FOCUS_POSITION = new THREE.Vector3(0, 2, 35);
+        const FOCUS_SCALE = 4.5;
+
+        let scene, camera, renderer, composer;
+        let mainGroup, dustGroup; // 用于管理粒子和灰尘的组
+        let controls;
+        let uiControlsElement;
+        let handLandmarker;
+        let video, canvasCtx;
+        let lastVideoTime = -1;
+        let pmremGenerator;
+
+        // --- 粒子类定义 ---
+        class Particle {
+            constructor(type, geometry, material, initialPosition, initialScale) {
+                this.type = type; // 'BOX', 'SPHERE', 'CANDY_CANE', 'PHOTO', 'DUST'
+                this.mesh = new THREE.Mesh(geometry, material);
+                this.mesh.position.copy(initialPosition);
+                this.mesh.scale.set(initialScale, initialScale, initialScale);
+                this.mesh.rotation.set(Math.random() * Math.PI * 2, Math.random() * Math.PI * 2, Math.random() * Math.PI * 2);
+
+                this.targetPosition = new THREE.Vector3();
+                this.targetScale = new THREE.Vector3(initialScale, initialScale, initialScale);
+                this.initialScale = initialScale;
+
+                // 散落模式下的随机速度
+                this.velocity = new THREE.Vector3(
+                    (Math.random() - 0.5) * 0.05,
+                    (Math.random() - 0.5) * 0.05,
+                    (Math.random() - 0.5) * 0.05
+                );
+                this.rotationSpeed = new THREE.Vector3(
+                    (Math.random() - 0.5) * 0.05,
+                    (Math.random() - 0.5) * 0.05,
+                    (Math.random() - 0.5) * 0.05
+                );
+            }
+
+            update(deltaTime) {
+                // 平滑过渡到目标位置和大小
+                this.mesh.position.lerp(this.targetPosition, 0.05);
+                this.mesh.scale.lerp(this.targetScale, 0.05);
+
+                if (this.type === 'DUST' || STATE.mode === 'SCATTER') {
+                    this.mesh.rotation.x += this.rotationSpeed.x * deltaTime;
+                    this.mesh.rotation.y += this.rotationSpeed.y * deltaTime;
+                    this.mesh.rotation.z += this.rotationSpeed.z * deltaTime;
+                }
+            }
+        }
+
+        // --- 初始化函数 ---
+        async function init() {
+            // 隐藏加载器
+            const loader = document.getElementById('loader');
+            loader.style.opacity = '0';
+            setTimeout(() => loader.style.display = 'none', 1000);
+
+            // 场景
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x000000);
+
+            // 相机
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 2, 50);
+
+            // 渲染器
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.toneMapping = THREE.ReinhardToneMapping;
+            renderer.toneMappingExposure = 2.2;
+            document.body.appendChild(renderer.domElement);
+
+            // 环境
+            pmremGenerator = new THREE.PMREMGenerator(renderer);
+            pmremGenerator.compileEquirectangularShader();
+            scene.environment = pmremGenerator.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+
+            // 后期处理
+            composer = new EffectComposer(renderer);
+            composer.addPass(new RenderPass(scene, camera));
+            const bloomPass = new UnrealBloomPass(
+                new THREE.Vector2(window.innerWidth, window.innerHeight),
+                0.45, // strength
+                0.4,  // radius
+                0.7   // threshold
+            );
+            composer.addPass(bloomPass);
+
+            // 灯光
+            scene.add(new THREE.AmbientLight(0xffffff, 0.6)); // 环境光
+            const pointLight = new THREE.PointLight(0xffa500, 2, 100); // 内部橙色点光源
+            pointLight.position.set(0, 5, 0);
+            scene.add(pointLight);
+
+            const spotLightGold = new THREE.SpotLight(0xd4af37, 1200, 100, Math.PI * 0.1, 0.5, 2); // 金色聚光灯
+            spotLightGold.position.set(30, 40, 40);
+            spotLightGold.target.position.set(0, 0, 0);
+            scene.add(spotLightGold);
+            scene.add(spotLightGold.target);
+
+            const spotLightBlue = new THREE.SpotLight(0x0000ff, 600, 100, Math.PI * 0.1, 0.5, 2); // 蓝色聚光灯
+            spotLightBlue.position.set(-30, 20, -30);
+            spotLightBlue.target.position.set(0, 0, 0);
+            scene.add(spotLightBlue);
+            scene.add(spotLightBlue.target);
+
+            // 轨道控制器
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.screenSpacePanning = false;
+            controls.maxPolarAngle = Math.PI / 2;
+
+            // 粒子组
+            mainGroup = new THREE.Group();
+            scene.add(mainGroup);
+            dustGroup = new THREE.Group();
+            scene.add(dustGroup);
+
+            // 生成粒子
+            generateParticles();
+            generateDustParticles();
+
+            // UI 元素
+            uiControlsElement = document.getElementById('ui-controls');
+            document.getElementById('image-upload').addEventListener('change', handleImageUpload);
+            document.addEventListener('keydown', handleKeyDown);
+
+            // MediaPipe 初始化
+            await setupMediaPipe();
+
+            window.addEventListener('resize', onWindowResize);
+            animate();
+        }
+
+        // --- 粒子生成函数 ---
+        function generateParticles() {
+            const boxGeometry = new THREE.BoxGeometry(0.8, 0.8, 0.8);
+            const sphereGeometry = new THREE.SphereGeometry(0.5, 16, 16);
+
+            const goldMaterial = new THREE.MeshStandardMaterial({
+                color: 0xd4af37, // 香槟金
+                metalness: 0.8,
+                roughness: 0.2
+            });
+            const darkGreenMaterial = new THREE.MeshStandardMaterial({
+                color: 0x004d00, // 深绿色
+                metalness: 0.3,
+                roughness: 0.6
+            });
+            const redPhysicalMaterial = new THREE.MeshPhysicalMaterial({
+                color: 0xff0000,
+                metalness: 0.1,
+                roughness: 0.1,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.1
+            });
+
+            // 默认照片纹理
+            const defaultPhotoTexture = createTextCanvasTexture("JOYEUX NOEL", 256, 256, 'white', 'black', '48px Cinzel');
+            defaultPhotoTexture.colorSpace = THREE.SRGBColorSpace;
+            addPhotoToScene(defaultPhotoTexture);
+
+            for (let i = 0; i < NUM_MAIN_PARTICLES; i++) {
+                const type = Math.random();
+                let geometry, material, particleType;
+                let scale = Math.random() * 0.5 + 0.5; // 0.5 to 1.0
+
+                if (type < 0.3) { // Box
+                    geometry = boxGeometry;
+                    material = Math.random() < 0.5 ? goldMaterial : darkGreenMaterial;
+                    particleType = 'BOX';
+                } else if (type < 0.6) { // Sphere
+                    geometry = sphereGeometry;
+                    material = Math.random() < 0.5 ? goldMaterial : redPhysicalMaterial;
+                    particleType = 'SPHERE';
+                } else if (type < 0.8) { // Candy Cane
+                    const candyCane = createCandyCane();
+                    geometry = candyCane.geometry;
+                    material = candyCane.material;
+                    scale *= 0.8; // 糖果手杖小一点
+                    particleType = 'CANDY_CANE';
+                } else { // Photo (initially random, will be replaced by uploads)
+                    // For initial generation, we'll just use a placeholder or another type
+                    geometry = boxGeometry;
+                    material = goldMaterial;
+                    particleType = 'BOX'; // Placeholder, will be replaced by actual photos
+                }
+
+                const initialPosition = new THREE.Vector3(
+                    (Math.random() - 0.5) * 50,
+                    (Math.random() - 0.5) * 50,
+                    (Math.random() - 0.5) * 50
+                );
+
+                const particle = new Particle(particleType, geometry, material, initialPosition, scale);
+                mainGroup.add(particle.mesh);
+                PARTICLES.push(particle);
+            }
+        }
+
+        function generateDustParticles() {
+            const dustGeometry = new THREE.SphereGeometry(0.05, 8, 8);
+            const dustMaterial = new THREE.MeshBasicMaterial({
+                color: 0xfceea7, // 奶油白
+                transparent: true,
+                opacity: 0.3
+            });
+
+            for (let i = 0; i < NUM_DUST_PARTICLES; i++) {
+                const initialPosition = new THREE.Vector3(
+                    (Math.random() - 0.5) * 60,
+                    (Math.random() - 0.5) * 60,
+                    (Math.random() - 0.5) * 60
+                );
+                const scale = Math.random() * 0.5 + 0.2; // 0.2 to 0.7
+                const dust = new Particle('DUST', dustGeometry, dustMaterial, initialPosition, scale);
+                dustGroup.add(dust.mesh);
+                PARTICLES.push(dust); // 灰尘也加入粒子列表，方便统一更新
+            }
+        }
+
+        // --- 糖果手杖生成 ---
+        function createCandyCane() {
+            const path = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0, 0, 0),
+                new THREE.Vector3(0, 1, 0),
+                new THREE.Vector3(0.5, 1.5, 0),
+                new THREE.Vector3(1, 1.2, 0),
+                new THREE.Vector3(1, 0.5, 0)
+            ]);
+
+            const geometry = new THREE.TubeGeometry(path, 20, 0.2, 8, false);
+
+            // 创建 Canvas 纹理
+            const canvas = document.createElement('canvas');
+            canvas.width = 64;
+            canvas.height = 64;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = 'white';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.fillStyle = 'red';
+            const stripeWidth = 10;
+            for (let i = -canvas.width; i < canvas.width * 2; i += stripeWidth * 2) {
+                ctx.beginPath();
+                ctx.moveTo(i, 0);
+                ctx.lineTo(i + stripeWidth, 0);
+                ctx.lineTo(i + stripeWidth + canvas.height, canvas.height);
+                ctx.lineTo(i + canvas.height, canvas.height);
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.wrapS = THREE.RepeatWrapping;
+            texture.wrapT = THREE.RepeatWrapping;
+            texture.repeat.set(2, 1); // 重复纹理
+
+            const material = new THREE.MeshStandardMaterial({
+                map: texture,
+                metalness: 0.1,
+                roughness: 0.3
+            });
+
+            return { geometry, material };
+        }
+
+        // --- 照片墙功能 ---
+        function createTextCanvasTexture(text, width, height, textColor, bgColor, font) {
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = bgColor;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.font = font;
+            ctx.fillStyle = textColor;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        function addPhotoToScene(texture) {
+            const frameThickness = 0.1;
+            const photoWidth = 4;
+            const photoHeight = 3;
+
+            // 照片本体
+            const photoMaterial = new THREE.MeshBasicMaterial({ map: texture });
+            const photoGeometry = new THREE.PlaneGeometry(photoWidth, photoHeight);
+            const photoMesh = new THREE.Mesh(photoGeometry, photoMaterial);
+
+            // 相框
+            const frameMaterial = new THREE.MeshStandardMaterial({
+                color: 0xd4af37, // 金色
+                metalness: 0.8,
+                roughness: 0.2
+            });
+
+            const frameGeometry = new THREE.BoxGeometry(
+                photoWidth + frameThickness * 2,
+                photoHeight + frameThickness * 2,
+                frameThickness * 0.5 // 相框厚度
+            );
+            const frameMesh = new THREE.Mesh(frameGeometry, frameMaterial);
+            frameMesh.position.z = -frameThickness * 0.25; // 稍微在照片后面
+
+            const photoGroup = new THREE.Group();
+            photoGroup.add(frameMesh);
+            photoGroup.add(photoMesh);
+
+            const initialPosition = new THREE.Vector3(
+                (Math.random() - 0.5) * 50,
+                (Math.random() - 0.5) * 50,
+                (Math.random() - 0.5) * 50
+            );
+            const scale = 0.5; // 初始照片大小
+
+            // 创建一个临时的几何体和材质，因为Particle类构造函数需要它们
+            // 实际的mesh会被photoGroup替换
+            const tempGeometry = new THREE.BoxGeometry(1,1,1);
+            const tempMaterial = new THREE.MeshBasicMaterial();
+
+            const photoParticle = new Particle('PHOTO', tempGeometry, tempMaterial, initialPosition, scale);
+            photoParticle.mesh = photoGroup; // 替换为整个组
+            photoParticle.mesh.position.copy(initialPosition);
+            photoParticle.mesh.scale.set(scale, scale, scale);
+            photoParticle.mesh.rotation.set(Math.random() * Math.PI * 2, Math.random() * Math.PI * 2, Math.random() * Math.PI * 2);
+
+            mainGroup.add(photoParticle.mesh);
+            PARTICLES.push(photoParticle);
+        }
+
+        function handleImageUpload(event) {
+            const file = event.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    new THREE.TextureLoader().load(ev.target.result, (t) => {
+                        t.colorSpace = THREE.SRGBColorSpace; // 关键：指定色彩空间
+                        addPhotoToScene(t);
+                    });
+                };
+                reader.readAsDataURL(file);
+            }
+        }
+
+        // --- 动画循环 ---
+        const clock = new THREE.Clock();
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const deltaTime = clock.getDelta();
+
+            controls.update(); // 更新轨道控制器
+
+            // 根据模式更新粒子目标位置
+            PARTICLES.forEach(p => {
+                if (p.type === 'DUST') {
+                    // 灰尘粒子在散落模式下也受影响，但始终保持随机运动
+                    p.targetPosition.add(p.velocity.clone().multiplyScalar(deltaTime * 60)); // 乘以deltaTime * 60 保持帧率独立
+                    // 边界检测，防止飞出太远
+                    if (p.mesh.position.length() > MAX_RADIUS_SCATTER * 1.5) {
+                        p.mesh.position.set(
+                            (Math.random() - 0.5) * MAX_RADIUS_SCATTER * 2,
+                            (Math.random() - 0.5) * MAX_RADIUS_SCATTER * 2,
+                            (Math.random() - 0.5) * MAX_RADIUS_SCATTER * 2
+                        );
+                    }
+                    p.update(deltaTime);
+                    return;
+                }
+
+                switch (STATE.mode) {
+                    case 'TREE':
+                        // 螺旋圆锥体
+                        const index = PARTICLES.indexOf(p);
+                        const t = index / NUM_MAIN_PARTICLES; // 0 to 1
+                        const radius = MAX_RADIUS_TREE * (1 - t);
+                        const angle = t * 50 * Math.PI; // 50圈
+                        p.targetPosition.set(
+                            radius * Math.cos(angle),
+                            (t - 0.5) * MAX_RADIUS_TREE * 2, // Y轴从-MAX_RADIUS_TREE到MAX_RADIUS_TREE
+                            radius * Math.sin(angle)
+                        );
+                        p.targetScale.set(p.initialScale, p.initialScale, p.initialScale);
+                        break;
+                    case 'SCATTER':
+                        // 球体范围内随机分布
+                        const r = Math.random() * (MAX_RADIUS_SCATTER - 8) + 8; // 半径8~20
+                        const theta = Math.random() * Math.PI * 2;
+                        const phi = Math.acos(Math.random() * 2 - 1);
+                        p.targetPosition.set(
+                            r * Math.sin(phi) * Math.cos(theta),
+                            r * Math.sin(phi) * Math.sin(theta),
+                            r * Math.cos(phi)
+                        );
+                        p.targetScale.set(p.initialScale, p.initialScale, p.initialScale);
+                        // 在散落模式下，粒子根据自身速度向量自转
+                        p.mesh.rotation.x += p.rotationSpeed.x * deltaTime;
+                        p.mesh.rotation.y += p.rotationSpeed.y * deltaTime;
+                        p.mesh.rotation.z += p.rotationSpeed.z * deltaTime;
+                        break;
+                    case 'FOCUS':
+                        if (p === STATE.focusTarget) {
+                            p.targetPosition.copy(FOCUS_POSITION);
+                            p.targetScale.set(FOCUS_SCALE, FOCUS_SCALE, FOCUS_SCALE);
+                        } else {
+                            // 其他粒子散开作为背景
+                            const r_bg = Math.random() * (MAX_RADIUS_SCATTER * 2 - MAX_RADIUS_SCATTER) + MAX_RADIUS_SCATTER; // 更远的半径
+                            const theta_bg = Math.random() * Math.PI * 2;
+                            const phi_bg = Math.acos(Math.random() * 2 - 1);
+                            p.targetPosition.set(
+                                r_bg * Math.sin(phi_bg) * Math.cos(theta_bg),
+                                r_bg * Math.sin(phi_bg) * Math.sin(theta_bg),
+                                r_bg * Math.cos(phi_bg)
+                            );
+                            p.targetScale.set(p.initialScale * 0.2, p.initialScale * 0.2, p.initialScale * 0.2); // 缩小
+                        }
+                        break;
+                }
+                p.update(deltaTime);
+            });
+
+            // 应用手势控制的旋转
+            if (STATE.handData.handDetected) {
+                mainGroup.rotation.y = THREE.MathUtils.lerp(mainGroup.rotation.y, STATE.handData.rotationY, 0.1);
+                mainGroup.rotation.x = THREE.MathUtils.lerp(mainGroup.rotation.x, STATE.handData.rotationX, 0.1);
+            } else {
+                // 如果没有手势，缓慢恢复到默认旋转
+                mainGroup.rotation.y = THREE.MathUtils.lerp(mainGroup.rotation.y, 0, 0.01);
+                mainGroup.rotation.x = THREE.MathUtils.lerp(mainGroup.rotation.x, 0, 0.01);
+            }
+
+
+            composer.render();
+        }
+
+        // --- 事件处理 ---
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            composer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function handleKeyDown(event) {
+            switch (event.key.toUpperCase()) {
+                case '1':
+                    STATE.mode = 'TREE';
+                    STATE.focusTarget = null;
+                    console.log('Mode: TREE');
+                    break;
+                case '2':
+                    STATE.mode = 'SCATTER';
+                    STATE.focusTarget = null;
+                    console.log('Mode: SCATTER');
+                    break;
+                case '3':
+                    // 随机选择一张照片进行聚焦
+                    const photoParticles = PARTICLES.filter(p => p.type === 'PHOTO');
+                    if (photoParticles.length > 0) {
+                        STATE.focusTarget = photoParticles[Math.floor(Math.random() * photoParticles.length)];
+                        STATE.mode = 'FOCUS';
+                        console.log('Mode: FOCUS on photo');
+                    } else {
+                        console.log('No photos to focus on.');
+                    }
+                    break;
+                case 'H':
+                    uiControlsElement.classList.toggle('ui-hidden');
+                    break;
+            }
+        }
+
+        // --- MediaPipe 集成 ---
+        async function setupMediaPipe() {
+            const vision = await FilesetResolver.forVisionTasks(
+                "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm"
+            );
+            handLandmarker = await HandLandmarker.createFromOptions(vision, {
+                baseOptions: {
+                    modelAssetPath: `https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker_gesture_recognizer.task`,
+                    delegate: "GPU"
+                },
+                runningMode: "VIDEO",
+                numHands: 1
+            });
+
+            video = document.getElementById('webcam-video');
+            const webcamCanvas = document.getElementById('webcam-canvas');
+            canvasCtx = webcamCanvas.getContext('2d');
+
+            // 获取摄像头权限
+            if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                    video.srcObject = stream;
+                    video.addEventListener('loadeddata', predictWebcam);
+                } catch (error) {
+                    console.error('Error accessing webcam:', error);
+                    alert('无法访问摄像头，手势控制功能将不可用。');
+                }
+            }
+        }
+
+        async function predictWebcam() {
+            const webcamCanvas = document.getElementById('webcam-canvas');
+            webcamCanvas.width = video.videoWidth;
+            webcamCanvas.height = video.videoHeight;
+
+            let startTimeMs = performance.now();
+            if (lastVideoTime !== video.currentTime) {
+                lastVideoTime = video.currentTime;
+                const results = handLandmarker.detectForVideo(video, startTimeMs);
+                processHandLandmarks(results);
+            }
+
+            requestAnimationFrame(predictWebcam);
+        }
+
+        function processHandLandmarks(results) {
+            STATE.handData.handDetected = false;
+            STATE.handData.pinch = false;
+            STATE.handData.fist = false;
+            STATE.handData.openHand = false;
+
+            if (results.landmarks && results.landmarks.length > 0) {
